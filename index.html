@@ -4,6 +4,12 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
 <meta name="theme-color" content="#1e293b" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Kütüphanem" />
+<link id="appFaviconLink" rel="icon" type="image/png" />
+<link id="appleTouchIconLink" rel="apple-touch-icon" />
+<link id="pwaManifestLink" rel="manifest" />
 <title>Kütüphanem — Offline Personal Library</title>
 <style>
   /* ==========================================================================
@@ -97,7 +103,7 @@
   }
 
   /* ==========================================================================
-     RESET & BASE STYLES
+     RESET & BASE STYLES (Eliminates iOS Safari 300ms Tap Delay & Stalls)
      ========================================================================== */
   *, *::before, *::after {
     box-sizing: border-box;
@@ -114,12 +120,14 @@
     line-height: 1.45;
     overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
+    touch-action: manipulation;
   }
 
-  button, input, select, textarea {
+  button, input, select, textarea, a, label, [role="button"], .stat-card, .shelf-book, .book-card, .dir-card, .filter-tab, .tab-btn, .rail-btn {
     font-family: inherit;
     font-size: inherit;
     color: inherit;
+    touch-action: manipulation;
   }
 
   button {
@@ -381,6 +389,15 @@
     background: var(--bg-surface-2);
   }
 
+  @media (max-width: 480px) {
+    .scan-trigger-btn span {
+      display: none;
+    }
+    .scan-trigger-btn {
+      padding: 0 11px;
+    }
+  }
+
   /* Bottom Tab Bar (Mobile < 840px) */
   .bottom-nav {
     position: fixed;
@@ -490,19 +507,42 @@
   }
 
   /* ==========================================================================
-     BUTTONS, BADGES, FORMS & CHIPS
+     MODALS & DRAWERS (Lightweight iOS WebKit GPU-Friendly Rendering)
      ========================================================================== */
-  .btn {
-    display: inline-flex;
-    align-items: center;
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 14, 13, 0.72);
+    z-index: 60;
+    display: none;
+    align-items: flex-end;
     justify-content: center;
-    gap: 8px;
-    padding: 10px 16px;
-    border-radius: var(--radius-md);
-    font-weight: 600;
-    font-size: 0.88rem;
-    transition: all 0.15s;
-    min-height: 40px;
+    padding: 0;
+  }
+
+  .modal-backdrop.open {
+    display: flex;
+  }
+
+  @media (min-width: 640px) {
+    .modal-backdrop {
+      align-items: center;
+      padding: 20px;
+    }
+  }
+
+  .modal-panel {
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    width: 100%;
+    max-width: 680px;
+    max-height: 92vh;
+    border-radius: 22px 22px 0 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: var(--shadow-lg);
+    transform: translateZ(0);
   }
 
   .btn-primary {
@@ -1738,7 +1778,7 @@
       </div>
 
       <div class="header-actions">
-        <button type="button" id="headerScanBookBtn" class="scan-trigger-btn" title="Kamerayla Kitap Tara / Scan Book" aria-label="Kitap Tara">
+        <button type="button" id="headerScanBookBtn" class="scan-trigger-btn" title="Kamerayla Yeni Kitap Tara" aria-label="Kitap Tara">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
           <span>Kitap Tara</span>
         </button>
@@ -2331,6 +2371,8 @@ function buildInitialSeedBooks() {
       publisher: meta.publisher,
       categories: meta.categories,
       year: meta.year,
+      pageCount: null,
+      currentPage: 0,
       isbn: "",
       status: meta.status,
       shelf: meta.shelf,
@@ -2357,12 +2399,131 @@ function computeSearchIndex(b) {
     b.publisher || "",
     (b.categories || []).join(" "),
     b.isbn || "",
-    b.shelf || ""
+    b.shelf || "",
+    b.pageCount ? (b.pageCount + " sayfa") : ""
   ].join(" ").toLocaleLowerCase("tr-TR");
 }
 
 /* ----------------------------------------------------------------------------
-   2. LOCAL PERSISTENCE ENGINE (IndexedDB + localStorage Automatic Fallback)
+   1B. SAFE OFFSCREEN APP ICON GENERATOR (Zero External Files Needed)
+   ---------------------------------------------------------------------------- */
+function generateCustomAppIcons() {
+  function drawBookIconCanvas(size) {
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+
+    // Deep mahogany & warm leather library background
+    const bgGrad = ctx.createLinearGradient(0, 0, size, size);
+    bgGrad.addColorStop(0, "#3b1d14");
+    bgGrad.addColorStop(0.55, "#26130d");
+    bgGrad.addColorStop(1, "#160b08");
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, size, size);
+
+    // Subtle gold foil border frame
+    const pad = Math.round(size * 0.08);
+    const frameR = Math.round(size * 0.14);
+    ctx.strokeStyle = "rgba(226, 181, 107, 0.36)";
+    ctx.lineWidth = Math.max(2, Math.round(size * 0.01));
+    roundRectPath(ctx, pad, pad, size - pad * 2, size - pad * 2, frameR);
+    ctx.stroke();
+
+    // Classic Hardcover Book Emblem centered
+    const bx = Math.round(size * 0.25);
+    const by = Math.round(size * 0.19);
+    const bw = Math.round(size * 0.50);
+    const bh = Math.round(size * 0.62);
+    const spineW = Math.round(bw * 0.16);
+    const radius = Math.round(size * 0.035);
+
+    const coverGrad = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
+    coverGrad.addColorStop(0, "#E8BF7A");
+    coverGrad.addColorStop(0.5, "#D4A359");
+    coverGrad.addColorStop(1, "#B07C32");
+    ctx.fillStyle = coverGrad;
+    roundRectPath(ctx, bx, by, bw, bh, radius);
+    ctx.fill();
+
+    // Terracotta leather spine
+    ctx.fillStyle = "#8B3A2B";
+    ctx.beginPath();
+    ctx.moveTo(bx + radius, by);
+    ctx.lineTo(bx + spineW, by);
+    ctx.lineTo(bx + spineW, by + bh);
+    ctx.lineTo(bx + radius, by + bh);
+    ctx.quadraticCurveTo(bx, by + bh, bx, by + bh - radius);
+    ctx.lineTo(bx, by + radius);
+    ctx.quadraticCurveTo(bx, by, bx + radius, by);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cream page edges
+    const pageH = Math.round(bh * 0.075);
+    ctx.fillStyle = "#FAF6F0";
+    ctx.fillRect(bx + spineW, by + bh - pageH - Math.round(size * 0.012), bw - spineW - Math.round(size * 0.02), pageH);
+
+    // Cream title plaque
+    const plaqueX = bx + spineW + Math.round(bw * 0.14);
+    const plaqueY = by + Math.round(bh * 0.18);
+    const plaqueW = bw - spineW - Math.round(bw * 0.28);
+    const plaqueH = Math.round(bh * 0.34);
+
+    ctx.fillStyle = "#FAF6F0";
+    roundRectPath(ctx, plaqueX, plaqueY, plaqueW, plaqueH, Math.round(size * 0.018));
+    ctx.fill();
+
+    ctx.fillStyle = "#8B3A2B";
+    const lineH = Math.max(2, Math.round(size * 0.014));
+    ctx.fillRect(plaqueX + Math.round(plaqueW * 0.16), plaqueY + Math.round(plaqueH * 0.32), Math.round(plaqueW * 0.68), lineH);
+    ctx.fillStyle = "#D4A359";
+    ctx.fillRect(plaqueX + Math.round(plaqueW * 0.24), plaqueY + Math.round(plaqueH * 0.58), Math.round(plaqueW * 0.52), lineH);
+
+    // Bookmark ribbon
+    const ribX = bx + spineW + Math.round((bw - spineW) * 0.55);
+    const ribY = by + bh - Math.round(size * 0.012);
+    const ribW = Math.round(size * 0.048);
+    const ribH = Math.round(size * 0.085);
+    ctx.fillStyle = "#8B3A2B";
+    ctx.beginPath();
+    ctx.moveTo(ribX, ribY);
+    ctx.lineTo(ribX + ribW, ribY);
+    ctx.lineTo(ribX + ribW, ribY + ribH);
+    ctx.lineTo(ribX + ribW / 2, ribY + ribH - Math.round(ribW * 0.45));
+    ctx.lineTo(ribX, ribY + ribH);
+    ctx.closePath();
+    ctx.fill();
+
+    return canvas.toDataURL("image/png");
+  }
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  try {
+    const icon180 = drawBookIconCanvas(180);
+    const icon512 = drawBookIconCanvas(512);
+    const appleLink = document.getElementById("appleTouchIconLink");
+    const favLink = document.getElementById("appFaviconLink");
+    if (appleLink) appleLink.href = icon180;
+    if (favLink) favLink.href = icon512;
+  } catch (_) {}
+}
+
+/* ----------------------------------------------------------------------------
+   2. LOCAL PERSISTENCE ENGINE (IndexedDB + localStorage Asynchronous Write)
    ---------------------------------------------------------------------------- */
 const StorageEngine = (() => {
   const DB_NAME = "KutuphanemOfflineDB_v1";
@@ -2371,6 +2532,7 @@ const StorageEngine = (() => {
   const LS_KEY = "kutuphanem_offline_backup_v1";
   let dbInstance = null;
   let storageMode = "IndexedDB";
+  let saveTimer = null;
 
   function openDB() {
     return new Promise((resolve) => {
@@ -2427,33 +2589,28 @@ const StorageEngine = (() => {
     return null;
   }
 
-  async function saveAppState(state) {
-    // Strip transient fields before saving
-    const payload = {
-      books: state.books.map(({ _searchIndex, ...rest }) => rest),
-      categories: state.categories,
-      settings: state.settings,
-      savedAt: Date.now()
-    };
+  function saveAppState(state) {
+    // Non-blocking immediate UI response; writes asynchronously in background
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      const payload = {
+        books: state.books.map(({ _searchIndex, ...rest }) => rest),
+        categories: state.categories,
+        settings: state.settings,
+        savedAt: Date.now()
+      };
 
-    if (dbInstance) {
-      try {
-        await new Promise((resolve, reject) => {
+      if (dbInstance) {
+        try {
           const tx = dbInstance.transaction(STORE_NAME, "readwrite");
           const store = tx.objectStore(STORE_NAME);
-          const req = store.put(payload, "app_state");
-          req.onsuccess = () => resolve();
-          req.onerror = () => reject(req.error);
-        });
-      } catch (e) {
-        console.warn("IndexedDB write error:", e);
+          store.put(payload, "app_state");
+        } catch (e) {
+          console.warn("IndexedDB write error:", e);
+        }
       }
-    }
 
-    // Mirror lightweight fallback to localStorage (omitting heavy base64 covers if quota tight)
-    try {
-      localStorage.setItem(LS_KEY, JSON.stringify(payload));
-    } catch (e) {
+      // Mirror lightweight fallback to localStorage without blocking UI thread
       try {
         const litePayload = {
           ...payload,
@@ -2461,7 +2618,7 @@ const StorageEngine = (() => {
         };
         localStorage.setItem(LS_KEY, JSON.stringify(litePayload));
       } catch (_) {}
-    }
+    }, 60);
   }
 
   function getMode() {
@@ -2482,9 +2639,11 @@ const AppState = {
   },
   currentView: "home",
   globalSearch: "",
-  shelfGroupBy: "shelf", // 'shelf' | 'category' | 'status' | 'rows'
+  authorSearch: "",
+  selectedAuthorView: null,
+  shelfGroupBy: "shelf",
   booksFilter: {
-    status: "ALL",       // 'ALL' | 'Read' | 'Unread' | 'Currently Reading'
+    status: "ALL",
     author: "",
     publisher: "",
     category: "",
@@ -2492,25 +2651,33 @@ const AppState = {
     sortBy: "catalogNo-asc"
   },
   booksVisibleLimit: 60,
-  authorSearch: "",
-  selectedAuthorView: null,
   lastSearchDurationMs: 0
 };
 
-function normalizeAuthorKey(name) {
-  return (name || "Bilinmeyen Yazar")
-    .trim()
-    .replace(/\s+/g, " ")
-    .toLocaleLowerCase("tr-TR");
-}
+const COVER_PALETTES = [
+  ["#7c2d12", "#b45309"],
+  ["#1e3a5f", "#2563eb"],
+  ["#14532d", "#15803d"],
+  ["#4c1d95", "#7c3aed"],
+  ["#831843", "#be185d"],
+  ["#1f2937", "#4b5563"],
+  ["#0f4c5c", "#1b7a8c"],
+  ["#582f0e", "#936639"]
+];
 
-function normalizeText(str) {
-  return (str || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("tr-TR");
+function getCoverGradient(seedStr) {
+  let hash = 0;
+  const s = seedStr || "book";
+  for (let i = 0; i < s.length; i++) {
+    hash = ((hash << 5) - hash) + s.charCodeAt(i);
+    hash |= 0;
+  }
+  const pair = COVER_PALETTES[Math.abs(hash) % COVER_PALETTES.length];
+  return `linear-gradient(145deg, ${pair[0]} 0%, ${pair[1]} 100%)`;
 }
 
 function escapeHTML(str) {
-  if (str === null || str === undefined) return "";
-  return String(str)
+  return String(str ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -2518,47 +2685,43 @@ function escapeHTML(str) {
     .replace(/'/g, "&#39;");
 }
 
-/* Deterministic Book Cover Palette Generator */
-const BOOK_PALETTES = [
-  ["#7c2d12", "#431407"], // Mahogany Leather
-  ["#1e3a5f", "#0f172a"], // Midnight Navy
-  ["#14532d", "#052e16"], // Emerald Cloth
-  ["#581c87", "#2e1065"], // Royal Plum
-  ["#831843", "#4c0519"], // Burgundy Velvet
-  ["#78350f", "#451a03"], // Amber Ochre
-  ["#115e59", "#042f2e"], // Deep Teal
-  ["#3730a3", "#1e1b4b"], // Indigo Ink
-  ["#3f3f46", "#18181b"], // Charcoal Slate
-  ["#9a3412", "#7c2d12"]  // Terracotta
-];
-
-function getCoverGradient(seedStr) {
-  let hash = 0;
-  for (let i = 0; i < seedStr.length; i++) {
-    hash = ((hash << 5) - hash) + seedStr.charCodeAt(i);
-    hash |= 0;
-  }
-  const pair = BOOK_PALETTES[Math.abs(hash) % BOOK_PALETTES.length];
-  return `linear-gradient(145deg, ${pair[0]} 0%, ${pair[1]} 100%)`;
+function normalizeText(str) {
+  return String(str ?? "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLocaleLowerCase("tr-TR");
 }
 
-function showToast(message) {
-  const container = document.getElementById("toastContainer");
-  const el = document.createElement("div");
-  el.className = "toast";
-  el.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg><span>${escapeHTML(message)}</span>`;
-  container.appendChild(el);
-  setTimeout(() => {
-    el.style.opacity = "0";
-    el.style.transition = "opacity 0.2s";
-    setTimeout(() => el.remove(), 220);
-  }, 2600);
+function normalizeAuthorKey(author) {
+  return normalizeText(author)
+    .replace(/[^\p{L}\p{N}\s]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
-async function persistChanges() {
-  syncDerivedCategories();
-  updateNavBadges();
-  await StorageEngine.saveAppState(AppState);
+function getDeduplicatedAuthors() {
+  const map = new Map();
+  AppState.books.forEach(book => {
+    const raw = (book.author || "Bilinmeyen Yazar").trim();
+    const key = normalizeAuthorKey(raw) || "bilinmeyen";
+    if (!map.has(key)) {
+      map.set(key, {
+        key,
+        displayName: raw,
+        books: [],
+        readCount: 0,
+        unreadCount: 0
+      });
+    }
+    const entry = map.get(key);
+    if (raw.length > entry.displayName.length && !raw.includes(".")) {
+      entry.displayName = raw;
+    }
+    entry.books.push(book);
+    if (book.status === "Read") entry.readCount++;
+    else if (book.status === "Unread") entry.unreadCount++;
+  });
+  return Array.from(map.values()).sort((a, b) => a.displayName.localeCompare(b.displayName, "tr-TR"));
 }
 
 function syncDerivedCategories() {
@@ -2568,43 +2731,36 @@ function syncDerivedCategories() {
       if (c && c.trim()) set.add(c.trim());
     });
   });
-  AppState.categories = Array.from(set).sort((a, b) => a.localeCompare(b, "tr-TR"));
-}
-
-function getDeduplicatedAuthors() {
-  const map = new Map();
-  AppState.books.forEach(book => {
-    const rawAuthor = (book.author || "Bilinmeyen Yazar").trim().replace(/\s+/g, " ");
-    const key = normalizeAuthorKey(rawAuthor);
-    if (!map.has(key)) {
-      map.set(key, {
-        key,
-        displayName: rawAuthor,
-        books: [],
-        readCount: 0,
-        readingCount: 0,
-        unreadCount: 0
-      });
-    }
-    const entry = map.get(key);
-    entry.books.push(book);
-    if (book.status === "Read") entry.readCount++;
-    else if (book.status === "Currently Reading") entry.readingCount++;
-    else entry.unreadCount++;
-  });
-  return Array.from(map.values()).sort((a, b) =>
-    a.displayName.localeCompare(b.displayName, "tr-TR")
-  );
+  AppState.categories = Array.from(set);
 }
 
 function updateNavBadges() {
-  const authors = getDeduplicatedAuthors();
-  const bc = document.getElementById("railBookCount");
-  const ac = document.getElementById("railAuthorCount");
-  const cc = document.getElementById("railCatCount");
-  if (bc) bc.textContent = AppState.books.length;
-  if (ac) ac.textContent = authors.length;
-  if (cc) cc.textContent = AppState.categories.length;
+  const bEl = document.getElementById("railBookCount");
+  const aEl = document.getElementById("railAuthorCount");
+  const cEl = document.getElementById("railCatCount");
+  if (bEl) bEl.textContent = AppState.books.length;
+  if (aEl) aEl.textContent = getDeduplicatedAuthors().length;
+  if (cEl) cEl.textContent = AppState.categories.length;
+}
+
+function showToast(message) {
+  const container = document.getElementById("toastContainer");
+  if (!container) return;
+  const toast = document.createElement("div");
+  toast.className = "toast";
+  toast.textContent = message;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.style.opacity = "0";
+    toast.style.transition = "opacity 0.2s";
+    setTimeout(() => toast.remove(), 220);
+  }, 2400);
+}
+
+function persistChanges() {
+  syncDerivedCategories();
+  updateNavBadges();
+  StorageEngine.saveAppState(AppState);
 }
 
 /* ----------------------------------------------------------------------------
@@ -2637,7 +2793,7 @@ function navigateTo(viewName) {
   }
 
   renderCurrentView();
-  window.scrollTo({ top: 0, behavior: "instant" });
+  window.scrollTo(0, 0);
 }
 
 /* ----------------------------------------------------------------------------
@@ -2677,6 +2833,8 @@ function getFilteredAndSortedBooks() {
         return (a.status || "").localeCompare(b.status || "", "tr-TR") * mult;
       case "year":
         return ((a.year || 0) - (b.year || 0)) * mult;
+      case "pageCount":
+        return ((Number(a.pageCount) || 0) - (Number(b.pageCount) || 0)) * mult;
       default:
         return 0;
     }
@@ -2731,11 +2889,19 @@ function renderCurrentView() {
 /* --- A. HOME DASHBOARD --- */
 function renderHomeView(root) {
   const total = AppState.books.length;
-  let read = 0, unread = 0, reading = 0;
+  let read = 0, unread = 0, reading = 0, totalPagesRead = 0;
   AppState.books.forEach(b => {
-    if (b.status === "Read") read++;
-    else if (b.status === "Currently Reading") reading++;
-    else unread++;
+    const pCount = Number(b.pageCount) || 0;
+    const cPage = Number(b.currentPage) || 0;
+    if (b.status === "Read") {
+      read++;
+      if (pCount > 0) totalPagesRead += pCount;
+    } else if (b.status === "Currently Reading") {
+      reading++;
+      if (cPage > 0) totalPagesRead += Math.min(cPage, pCount || cPage);
+    } else {
+      unread++;
+    }
   });
 
   const authorsCount = getDeduplicatedAuthors().length;
@@ -2786,6 +2952,197 @@ function renderHomeView(root) {
       </div>
     </div>
 
+    ${searchPreviewHTML}
+
+    <div class="stats-grid">
+      <button type="button" class="stat-card clickable" onclick="jumpToBooksWithStatus('ALL')">
+        <div class="stat-icon" style="background:var(--accent-soft);color:var(--accent);">📚</div>
+        <div class="stat-value">${total}</div>
+        <div class="stat-label">Toplam Kitap</div>
+      </button>
+
+      <button type="button" class="stat-card clickable" onclick="jumpToBooksWithStatus('Read')">
+        <div class="stat-icon" style="background:var(--status-read-bg);color:var(--status-read);">✓</div>
+        <div class="stat-value">${read}</div>
+        <div class="stat-label">Okundu</div>
+      </button>
+
+      <button type="button" class="stat-card clickable" onclick="jumpToBooksWithStatus('Currently Reading')">
+        <div class="stat-icon" style="background:var(--status-reading-bg);color:var(--status-reading);">📖</div>
+        <div class="stat-value">${reading}</div>
+        <div class="stat-label">Okunuyor</div>
+      </button>
+
+      <button type="button" class="stat-card clickable" onclick="jumpToBooksWithStatus('Unread')">
+        <div class="stat-icon" style="background:var(--status-unread-bg);color:var(--status-unread);">○</div>
+        <div class="stat-value">${unread}</div>
+        <div class="stat-label">Okunmadı</div>
+      </button>
+
+      <button type="button" class="stat-card clickable" onclick="navigateTo('authors')">
+        <div class="stat-icon" style="background:var(--secondary-soft);color:var(--secondary);">✍️</div>
+        <div class="stat-value">${authorsCount}</div>
+        <div class="stat-label">Toplam Yazar</div>
+      </button>
+
+      <div class="stat-card">
+        <div class="stat-icon" style="background:var(--accent-soft);color:var(--accent);">📄</div>
+        <div class="stat-value">${totalPagesRead.toLocaleString("tr-TR")}</div>
+        <div class="stat-label">Okunan Sayfa</div>
+      </div>
+    </div>
+
+    <div class="progress-card">
+      <div class="progress-ring-wrap">
+        <svg width="104" height="104" viewBox="0 0 104 104" style="transform:rotate(-90deg)">
+          <circle cx="52" cy="52" r="42" fill="none" stroke="var(--bg-surface-2)" stroke-width="10" />
+          <circle cx="52" cy="52" r="42" fill="none" stroke="#16a34a" stroke-width="10"
+            stroke-dasharray="${circumference}" stroke-dashoffset="${strokeDashoffset}" stroke-linecap="round" />
+        </svg>
+        <div class="progress-ring-text">
+          <span class="progress-ring-pct">%${readPct}</span>
+          <span class="progress-ring-sub">Tamamlandı</span>
+        </div>
+      </div>
+
+      <div class="progress-details">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px;">
+          <strong style="font-size:1.05rem;">Okuma İlerlemesi</strong>
+          <span style="font-size:0.84rem;color:var(--text-muted);">${read} / ${total} kitap • ${catCount} kategori</span>
+        </div>
+
+        <div class="stacked-bar" aria-label="Okuma dağılım çubuğu">
+          <div class="bar-seg-read" style="width:${readPct}%"></div>
+          <div class="bar-seg-reading" style="width:${readingPct}%"></div>
+          <div class="bar-seg-unread" style="width:${unreadPct}%"></div>
+        </div>
+
+        <div class="legend-row">
+          <div class="legend-item"><span class="legend-dot" style="background:#16a34a"></span> Okundu (%${readPct})</div>
+          <div class="legend-item"><span class="legend-dot" style="background:#d97706"></span> Okunuyor (%${readingPct})</div>
+          <div class="legend-item"><span class="legend-dot" style="background:#94a3b8"></span> Okunmadı (%${unreadPct})</div>
+        </div>
+      </div>
+    </div>
+
+    ${currentlyReadingBooks.length > 0 ? `
+      <div class="bookshelf-unit">
+        <div class="shelf-header-bar">
+          <span class="shelf-name">📖 Şu An Okuduklarım</span>
+          <span class="shelf-count">${currentlyReadingBooks.length} kitap</span>
+        </div>
+        <div class="shelf-scroll-row">
+          ${currentlyReadingBooks.map(b => renderShelfBookHTML(b)).join("")}
+        </div>
+        <div class="wooden-plank"></div>
+      </div>
+    ` : ""}
+
+    <div class="bookshelf-unit">
+      <div class="shelf-header-bar">
+        <span class="shelf-name">✨ Son Güncellenen / Eklenen Kitaplar</span>
+        <button class="btn btn-secondary btn-sm" onclick="navigateTo('books')">Tümünü Gör</button>
+      </div>
+      <div class="shelf-scroll-row">
+        ${recentBooks.map(b => renderShelfBookHTML(b)).join("")}
+      </div>
+      <div class="wooden-plank"></div>
+    </div>
+  `;
+}
+
+function jumpToBooksWithStatus(status) {
+  AppState.booksFilter.status = status;
+  AppState.booksVisibleLimit = 60;
+  navigateTo("books");
+}
+
+/* --- B. DIGITAL BOOKSHELF --- */
+function renderShelfBookHTML(book) {
+  const hasCover = Boolean(book.coverImage);
+  const bgStyle = hasCover ? "" : `background:${getCoverGradient(book.title + book.author)};`;
+  const dotClass = book.status === "Read" ? "read" : (book.status === "Currently Reading" ? "reading" : "unread");
+
+  return `
+    <button
+      type="button"
+      class="shelf-book ${hasCover ? "has-cover" : ""}"
+      style="${bgStyle}"
+      onclick="openBookDetailModal('${escapeHTML(book.id)}')"
+      title="${escapeHTML(book.title)} — ${escapeHTML(book.author)}"
+    >
+      ${hasCover ? `<img class="shelf-book-img" src="${book.coverImage}" alt="${escapeHTML(book.title)}" loading="lazy" />` : ""}
+      <div class="shelf-book-overlay">
+        <div class="shelf-book-top">
+          <span class="shelf-book-num">#${book.catalogNo || "-"}</span>
+          <span class="shelf-status-dot ${dotClass}"></span>
+        </div>
+        <div class="shelf-book-title">${escapeHTML(book.title)}</div>
+        <div class="shelf-book-author">${escapeHTML(book.author)}</div>
+      </div>
+    </button>
+  `;
+}
+
+function renderBookshelfView(root) {
+  const q = normalizeText(AppState.globalSearch);
+  const sourceBooks = q
+    ? AppState.books.filter(b => b._searchIndex.includes(q))
+    : AppState.books;
+
+  const sortedBooks = [...sourceBooks].sort((a, b) => (a.catalogNo || 999999) - (b.catalogNo || 999999));
+
+  const groupsMap = new Map();
+  if (AppState.shelfGroupBy === "shelf") {
+    sortedBooks.forEach(b => {
+      const key = (b.shelf && b.shelf.trim()) ? b.shelf.trim() : "Genel Raf";
+      if (!groupsMap.has(key)) groupsMap.set(key, []);
+      groupsMap.get(key).push(b);
+    });
+  } else if (AppState.shelfGroupBy === "category") {
+    sortedBooks.forEach(b => {
+      const key = (b.categories && b.categories[0]) ? b.categories[0] : "Kategorisiz";
+      if (!groupsMap.has(key)) groupsMap.set(key, []);
+      groupsMap.get(key).push(b);
+    });
+  } else if (AppState.shelfGroupBy === "status") {
+    const order = [
+      ["Currently Reading", "📖 Şu An Okunanlar"],
+      ["Read", "✓ Okunan Kitaplar"],
+      ["Unread", "○ Okunacak Kitaplar"]
+    ];
+    order.forEach(([k, label]) => groupsMap.set(label, sortedBooks.filter(b => b.status === k)));
+  } else {
+    const chunkSize = 14;
+    for (let i = 0; i < sortedBooks.length; i += chunkSize) {
+      const chunk = sortedBooks.slice(i, i + chunkSize);
+      const firstNo = chunk[0]?.catalogNo || (i + 1);
+      const lastNo = chunk[chunk.length - 1]?.catalogNo || (i + chunk.length);
+      groupsMap.set(`Katalog Rafı (#${firstNo} – #${lastNo})`, chunk);
+    }
+  }
+
+  const groups = Array.from(groupsMap.entries())
+    .filter(([, items]) => items.length > 0)
+    .map(([name, items]) => ({ name, items }));
+
+  root.innerHTML = `
+    <div class="section-header">
+      <div>
+        <h1 class="section-title">Dijital Kitaplık</h1>
+        <p class="section-subtitle">${sourceBooks.length} kitap • ${groups.length} raf üzerinde yatay ve dikey gezinin</p>
+      </div>
+
+      <div class="shelf-controls">
+        <select class="select-control" aria-label="Raf düzeni" onchange="changeShelfGrouping(this.value)">
+          <option value="shelf" ${AppState.shelfGroupBy === "shelf" ? "selected" : ""}>Fiziksel Raflara Göre</option>
+          <option value="category" ${AppState.shelfGroupBy === "category" ? "selected" : ""}>Kategorilere Göre</option>
+          <option value="status" ${AppState.shelfGroupBy === "status" ? "selected" : ""}>Okuma Durumuna Göre</option>
+          <option value="catalog" ${AppState.shelfGroupBy === "catalog" ? "selected" : ""}>Katalog Sırasına Göre (14'lü)</option>
+        </select>
+      </div>
+    </div>
+
     ${groups.length === 0 ? `
       <div class="empty-state">
         <p>Arama kriterinize uygun kitap bulunamadı.</p>
@@ -2815,6 +3172,8 @@ function renderBookCardHTML(book) {
   const hasCover = Boolean(book.coverImage);
   const bgStyle = hasCover ? "" : `background:${getCoverGradient(book.title + book.author)};`;
   const notesCount = (book.notes || []).length;
+  const pCount = Number(book.pageCount) || 0;
+  const cPage = Number(book.currentPage) || 0;
 
   return `
     <article class="book-card">
@@ -2839,6 +3198,7 @@ function renderBookCardHTML(book) {
         <div class="book-card-meta">
           ${book.publisher ? `<span>${escapeHTML(book.publisher)}</span>` : ""}
           ${book.year ? `<span>• ${book.year}</span>` : ""}
+          ${pCount > 0 ? `<span>• 📄 ${book.status === "Currently Reading" && cPage > 0 ? `${cPage}/${pCount}` : pCount} syf</span>` : ""}
           ${book.shelf ? `<span>• 📍 ${escapeHTML(book.shelf)}</span>` : ""}
           ${notesCount > 0 ? `<span style="color:var(--accent);font-weight:600;">• 📝 ${notesCount} not</span>` : ""}
         </div>
@@ -2859,8 +3219,9 @@ function renderBookCardHTML(book) {
           </select>
 
           <div style="display:flex;gap:6px;">
-            <button class="btn btn-secondary btn-sm" onclick="openBookDetailModal('${escapeHTML(book.id)}')">Detay & Notlar</button>
-            <button class="btn btn-secondary btn-sm" onclick="openBookFormModal('${escapeHTML(book.id)}')" title="Düzenle">✏️</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="captureCoverForExistingBook('${escapeHTML(book.id)}', 'camera')" title="Kapak Fotoğrafı Çek">📷</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="openBookDetailModal('${escapeHTML(book.id)}')">Detay & Notlar</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="openBookFormModal('${escapeHTML(book.id)}')" title="Düzenle">✏️</button>
           </div>
         </div>
       </div>
@@ -2895,6 +3256,8 @@ function renderBooksView(root) {
         <option value="author-desc" ${f.sortBy === "author-desc" ? "selected" : ""}>Yazar (Z → A)</option>
         <option value="publisher-asc" ${f.sortBy === "publisher-asc" ? "selected" : ""}>Yayınevi (A → Z)</option>
         <option value="publisher-desc" ${f.sortBy === "publisher-desc" ? "selected" : ""}>Yayınevi (Z → A)</option>
+        <option value="pageCount-desc" ${f.sortBy === "pageCount-desc" ? "selected" : ""}>Sayfa Sayısı (En Çok)</option>
+        <option value="pageCount-asc" ${f.sortBy === "pageCount-asc" ? "selected" : ""}>Sayfa Sayısı (En Az)</option>
         <option value="category-asc" ${f.sortBy === "category-asc" ? "selected" : ""}>Kategori (A → Z)</option>
         <option value="status-asc" ${f.sortBy === "status-asc" ? "selected" : ""}>Okuma Durumu</option>
         <option value="year-desc" ${f.sortBy === "year-desc" ? "selected" : ""}>Yayın Yılı (En Yeni)</option>
@@ -3002,8 +3365,11 @@ async function quickChangeBookStatus(bookId, newStatus) {
   const book = AppState.books.find(b => b.id === bookId);
   if (!book) return;
   book.status = newStatus;
+  if (newStatus === "Read" && Number(book.pageCount) > 0) {
+    book.currentPage = Number(book.pageCount);
+  }
   book.updatedAt = Date.now();
-  await persistChanges();
+  persistChanges();
   showToast(`"${book.title}" → ${newStatus === "Read" ? "Okundu" : newStatus === "Currently Reading" ? "Okunuyor" : "Okunmadı"}`);
   renderCurrentView();
 }
@@ -3243,12 +3609,14 @@ function confirmDeleteCategory(catName, bookCount) {
 /* --- F. SETTINGS, IMPORT / EXPORT, BACKUP & RESTORE --- */
 function renderSettingsView(root) {
   const isDark = AppState.settings.theme === "dark";
+  const booksWithCovers = AppState.books.filter(b => Boolean(b.coverImage)).length;
+  const booksWithPages = AppState.books.filter(b => Number(b.pageCount) > 0).length;
 
   root.innerHTML = `
     <div class="section-header">
       <div>
         <h1 class="section-title">Ayarlar & Veri Yönetimi</h1>
-        <p class="section-subtitle">İçe/Dışa Aktarma, Yerel Yedekleme ve Uygulama Tercihleri</p>
+        <p class="section-subtitle">İçe/Dışa Aktarma, Yedekleme ve Tema Tercihleri</p>
       </div>
     </div>
 
@@ -3282,28 +3650,29 @@ function renderSettingsView(root) {
         </div>
       </div>
 
-      <!-- Export & Full Backup / Restore -->
+      <!-- Export & Full Backup / Restore (iCloud Shared Folder Friendly) -->
       <div class="settings-card">
-        <h3>💾 Dışa Aktar & Yerel Yedekleme / Geri Yükleme</h3>
-        <p>Tüm kütüphanenizi, kişisel notlarınızı ve kapak görsellerinizi cihazınıza kaydedin veya yedekten geri yükleyin.</p>
+        <h3>💾 Dışa Aktar & iCloud / Yerel Yedekleme</h3>
+        <p>Tüm kütüphanenizi, sayfa sayılarınızı, kişisel notlarınızı ve çektiğiniz kapak fotoğraflarını ortak iCloud Drive klasörünüze kaydederek diğer telefonunuzla paylaşabilir veya yedekten geri yükleyebilirsiniz.</p>
         <div class="btn-group-wrap">
-          <button class="btn btn-secondary" onclick="exportLibraryCSV()">📊 CSV Olarak Dışa Aktar</button>
-          <button class="btn btn-secondary" onclick="exportLibraryJSON()">📋 JSON Olarak Dışa Aktar</button>
           <button class="btn btn-primary" onclick="createFullBackupJSON()">🛡️ Tam Yedek Al (.json)</button>
           <label class="btn btn-secondary" style="cursor:pointer;">
             ♻️ Yedekten Geri Yükle
             <input type="file" accept=".json,application/json" style="display:none;" onchange="handleBackupRestoreFile(event)" />
           </label>
+          <button class="btn btn-secondary" onclick="exportLibraryCSV()">📊 CSV Olarak Dışa Aktar</button>
+          <button class="btn btn-secondary" onclick="exportLibraryJSON()">📋 JSON Olarak Dışa Aktar</button>
         </div>
       </div>
 
       <!-- Diagnostics & Catalog Reset -->
       <div class="settings-card">
-        <h3>⚡ Çevrimdışı Depolama & Performans Bilgisi</h3>
+        <h3>⚡ Çevrimdışı Depolama & İstatistik Bilgisi</h3>
         <p>
           Depolama Motoru: <strong>${StorageEngine.getMode()}</strong> (Uçak modunda %100 çalışır) •
           Kayıtlı Kitap: <strong>${AppState.books.length}</strong> •
-          Son Arama Hızı: <strong>${AppState.lastSearchDurationMs} ms</strong>
+          Kapak Fotoğraflı: <strong>${booksWithCovers}</strong> •
+          Sayfa Sayısı Girili: <strong>${booksWithPages}</strong>
         </p>
         <div class="btn-group-wrap">
           <button class="btn btn-secondary" onclick="runPerformanceBenchmark()">🚀 1.000 Kitap Performans Testi</button>
@@ -3315,14 +3684,14 @@ function renderSettingsView(root) {
   `;
 }
 
-async function setThemePreference(theme) {
+function setThemePreference(theme) {
   applyTheme(theme);
-  await persistChanges();
+  persistChanges();
   renderCurrentView();
 }
 
 /* ----------------------------------------------------------------------------
-   7. BOOK DETAIL MODAL & PERSONAL NOTES CRUD
+   7. BOOK DETAIL MODAL, QUICK PAGE COUNT EDITOR, COVER CAPTURE & PERSONAL NOTES
    ---------------------------------------------------------------------------- */
 function openBookDetailModal(bookId) {
   const book = AppState.books.find(b => b.id === bookId);
@@ -3333,6 +3702,9 @@ function openBookDetailModal(bookId) {
   const hasCover = Boolean(book.coverImage);
   const bgStyle = hasCover ? "" : `background:${getCoverGradient(book.title + book.author)};`;
   const notes = book.notes || [];
+  const pCount = Number(book.pageCount) || 0;
+  const cPage = Number(book.currentPage) || 0;
+  const pagePct = pCount > 0 ? Math.min(100, Math.round(((book.status === "Read" ? pCount : cPage) / pCount) * 100)) : 0;
 
   panel.innerHTML = `
     <div class="modal-header">
@@ -3342,12 +3714,30 @@ function openBookDetailModal(bookId) {
 
     <div class="modal-body">
       <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:18px;">
-        <div style="width:105px;height:156px;border-radius:6px 10px 10px 6px;${bgStyle}color:#fff;padding:10px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:var(--shadow-md);flex-shrink:0;overflow:hidden;position:relative;">
-          ${hasCover ? `<img src="${book.coverImage}" alt="${escapeHTML(book.title)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;" />` : `
-            <span style="font-size:0.68rem;opacity:0.85;">#${book.catalogNo || "-"}</span>
-            <strong style="font-family:var(--font-serif);font-size:0.82rem;line-height:1.2;">${escapeHTML(book.title)}</strong>
-            <span style="font-size:0.66rem;opacity:0.9;">${escapeHTML(book.author)}</span>
-          `}
+        <div style="display:flex;flex-direction:column;gap:8px;align-items:center;flex-shrink:0;">
+          <div style="width:112px;height:166px;border-radius:6px 10px 10px 6px;${bgStyle}color:#fff;padding:10px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:var(--shadow-md);overflow:hidden;position:relative;">
+            ${hasCover ? `<img src="${book.coverImage}" alt="${escapeHTML(book.title)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;" />` : `
+              <span style="font-size:0.68rem;opacity:0.85;">#${book.catalogNo || "-"}</span>
+              <strong style="font-family:var(--font-serif);font-size:0.82rem;line-height:1.2;">${escapeHTML(book.title)}</strong>
+              <span style="font-size:0.66rem;opacity:0.9;">${escapeHTML(book.author)}</span>
+            `}
+          </div>
+
+          <!-- Direct Cover Photo Capture / Gallery Attach for Existing Book -->
+          <div style="display:flex;flex-direction:column;gap:5px;width:112px;">
+            <button type="button" class="btn btn-primary btn-sm" style="width:100%;font-size:0.74rem;padding:5px 6px;" onclick="captureCoverForExistingBook('${book.id}', 'camera')">
+              📷 ${hasCover ? "Yeniden Çek" : "Kapak Çek"}
+            </button>
+            <label class="btn btn-secondary btn-sm" style="width:100%;font-size:0.74rem;padding:5px 6px;cursor:pointer;">
+              🖼️ Galeriden
+              <input type="file" accept="image/*" style="display:none;" onchange="handleDirectExistingCoverFile(event, '${book.id}')" />
+            </label>
+            ${hasCover ? `
+              <button type="button" class="btn btn-secondary btn-sm" style="width:100%;font-size:0.7rem;padding:4px 6px;color:#dc2626;" onclick="removeExistingBookCover('${book.id}')">
+                Kapağı Sıfırla
+              </button>
+            ` : ""}
+          </div>
         </div>
 
         <div style="flex:1;min-width:210px;">
@@ -3357,6 +3747,7 @@ function openBookDetailModal(bookId) {
           <div style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:0.84rem;color:var(--text-secondary);">
             <strong>Yayınevi:</strong> <span>${escapeHTML(book.publisher || "Belirtilmemiş")}</span>
             <strong>Yayın Yılı:</strong> <span>${book.year || "Belirtilmemiş"}</span>
+            <strong>Sayfa Sayısı:</strong> <span>${pCount > 0 ? `${pCount} sayfa` : "Girilmemiş"}</span>
             <strong>Fiziksel Raf:</strong> <span>${escapeHTML(book.shelf || "Belirtilmemiş")}</span>
             <strong>ISBN:</strong> <span>${escapeHTML(book.isbn || "Yok")}</span>
           </div>
@@ -3367,14 +3758,40 @@ function openBookDetailModal(bookId) {
         </div>
       </div>
 
+      <!-- Quick Page Count & Reading Progress Inline Editor -->
+      <div style="background:var(--bg-surface-2);padding:12px;border-radius:var(--radius-md);margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <span style="font-size:0.76rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;">📄 Sayfa Sayısı & Okuma İlerlemesi</span>
+          ${pCount > 0 ? `<span style="font-size:0.78rem;font-weight:700;color:var(--accent);">%${pagePct} tamamlandı</span>` : ""}
+        </div>
+
+        <form onsubmit="handleQuickPageUpdate(event, '${book.id}')" style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;">
+          <div style="flex:1;min-width:110px;">
+            <label style="display:block;font-size:0.72rem;color:var(--text-secondary);margin-bottom:3px;">Toplam Sayfa</label>
+            <input type="number" id="detail_pageCount" class="form-input" style="height:36px;padding:6px 10px;" min="1" max="99999" value="${pCount || ""}" placeholder="Örn: 350" />
+          </div>
+          <div style="flex:1;min-width:110px;">
+            <label style="display:block;font-size:0.72rem;color:var(--text-secondary);margin-bottom:3px;">Okunan Sayfa</label>
+            <input type="number" id="detail_currentPage" class="form-input" style="height:36px;padding:6px 10px;" min="0" max="99999" value="${book.status === "Read" && pCount > 0 ? pCount : (cPage || "")}" placeholder="Örn: 120" />
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm" style="height:36px;">Sayfayı Kaydet</button>
+        </form>
+
+        ${pCount > 0 ? `
+          <div style="height:7px;background:var(--bg-input);border-radius:999px;overflow:hidden;margin-top:9px;">
+            <div style="height:100%;width:${pagePct}%;background:var(--accent);transition:width 0.2s;"></div>
+          </div>
+        ` : ""}
+      </div>
+
       <!-- Quick Status & Rating Bar -->
       <div style="background:var(--bg-surface-2);padding:12px;border-radius:var(--radius-md);margin-bottom:18px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
         <div>
           <div style="font-size:0.75rem;font-weight:600;color:var(--text-muted);margin-bottom:6px;">OKUMA DURUMU</div>
           <div style="display:flex;flex-wrap:wrap;gap:6px;">
-            <button class="filter-tab ${book.status === "Read" ? "active" : ""}" onclick="setBookDetailStatus('${book.id}', 'Read')">✓ Okundu</button>
-            <button class="filter-tab ${book.status === "Currently Reading" ? "active" : ""}" onclick="setBookDetailStatus('${book.id}', 'Currently Reading')">📖 Okunuyor</button>
-            <button class="filter-tab ${book.status === "Unread" ? "active" : ""}" onclick="setBookDetailStatus('${book.id}', 'Unread')">○ Okunmadı</button>
+            <button type="button" class="filter-tab ${book.status === "Read" ? "active" : ""}" onclick="setBookDetailStatus('${book.id}', 'Read')">✓ Okundu</button>
+            <button type="button" class="filter-tab ${book.status === "Currently Reading" ? "active" : ""}" onclick="setBookDetailStatus('${book.id}', 'Currently Reading')">📖 Okunuyor</button>
+            <button type="button" class="filter-tab ${book.status === "Unread" ? "active" : ""}" onclick="setBookDetailStatus('${book.id}', 'Unread')">○ Okunmadı</button>
           </div>
         </div>
 
@@ -3442,27 +3859,91 @@ function closeDetailModal() {
   document.getElementById("detailModalBackdrop").classList.remove("open");
 }
 
-async function setBookDetailStatus(bookId, status) {
+function handleQuickPageUpdate(e, bookId) {
+  e.preventDefault();
   const book = AppState.books.find(b => b.id === bookId);
   if (!book) return;
-  book.status = status;
+
+  const pVal = parseInt(document.getElementById("detail_pageCount")?.value, 10);
+  const cVal = parseInt(document.getElementById("detail_currentPage")?.value, 10);
+
+  book.pageCount = (!isNaN(pVal) && pVal > 0) ? pVal : null;
+  book.currentPage = (!isNaN(cVal) && cVal >= 0) ? cVal : 0;
+  if (book.pageCount && book.currentPage >= book.pageCount && book.status !== "Read") {
+    book.status = "Read";
+  }
   book.updatedAt = Date.now();
-  await persistChanges();
+  book._searchIndex = computeSearchIndex(book);
+
+  persistChanges();
+  showToast("Sayfa bilgisi güncellendi.");
   openBookDetailModal(bookId);
   renderCurrentView();
 }
 
-async function setBookDetailRating(bookId, rating) {
+function captureCoverForExistingBook(bookId) {
+  closeDetailModal();
+  openCameraScannerModal({ targetExistingBookId: bookId });
+}
+
+function handleDirectExistingCoverFile(event, bookId) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = new Image();
+    img.onload = () => {
+      closeDetailModal();
+      CameraStudioState.targetExistingBookId = bookId;
+      CameraStudioState.replaceCoverDraft = null;
+      CameraStudioState.sourceImage = img;
+      CameraStudioState.rotationDeg = 0;
+      CameraStudioState.contrastBoost = false;
+      CameraStudioState.cropNorm = { x: 0.04, y: 0.04, w: 0.92, h: 0.92 };
+      document.getElementById("cameraModalBackdrop").classList.add("open");
+      renderCropAndRotateStep();
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+  event.target.value = "";
+}
+
+function removeExistingBookCover(bookId) {
+  const book = AppState.books.find(b => b.id === bookId);
+  if (!book) return;
+  book.coverImage = "";
+  book.updatedAt = Date.now();
+  persistChanges();
+  showToast("Kapak fotoğrafı kaldırıldı.");
+  openBookDetailModal(bookId);
+  renderCurrentView();
+}
+
+function setBookDetailStatus(bookId, status) {
+  const book = AppState.books.find(b => b.id === bookId);
+  if (!book) return;
+  book.status = status;
+  if (status === "Read" && Number(book.pageCount) > 0) {
+    book.currentPage = Number(book.pageCount);
+  }
+  book.updatedAt = Date.now();
+  persistChanges();
+  openBookDetailModal(bookId);
+  renderCurrentView();
+}
+
+function setBookDetailRating(bookId, rating) {
   const book = AppState.books.find(b => b.id === bookId);
   if (!book) return;
   book.rating = book.rating === rating ? 0 : rating;
   book.updatedAt = Date.now();
-  await persistChanges();
+  persistChanges();
   openBookDetailModal(bookId);
   renderCurrentView();
 }
 
-async function handleAddNoteToBook(e, bookId) {
+function handleAddNoteToBook(e, bookId) {
   e.preventDefault();
   const book = AppState.books.find(b => b.id === bookId);
   const ta = document.getElementById("newNoteTextarea");
@@ -3476,7 +3957,7 @@ async function handleAddNoteToBook(e, bookId) {
     createdAt: Date.now()
   });
   book.updatedAt = Date.now();
-  await persistChanges();
+  persistChanges();
   showToast("Kişisel not kaydedildi.");
   openBookDetailModal(bookId);
   renderCurrentView();
@@ -3770,6 +4251,8 @@ function retakeCoverForCurrentForm() {
     author: document.getElementById("f_author")?.value || "",
     publisher: document.getElementById("f_publisher")?.value || "",
     year: document.getElementById("f_year")?.value || "",
+    pageCount: document.getElementById("f_pageCount")?.value || "",
+    currentPage: document.getElementById("f_currentPage")?.value || "",
     status: document.getElementById("f_status")?.value || "Unread",
     shelf: document.getElementById("f_shelf")?.value || PHYSICAL_SHELVES[0],
     isbn: document.getElementById("f_isbn")?.value || "",
@@ -3780,6 +4263,7 @@ function retakeCoverForCurrentForm() {
   closeFormModal();
   openCameraScannerModal({ replaceCoverDraft: draft });
 }
+
 function openBookFormModal(bookId = null, prefillData = null) {
   const isEdit = Boolean(bookId);
   const book = isEdit ? AppState.books.find(b => b.id === bookId) : null;
@@ -3867,6 +4351,16 @@ function openBookFormModal(bookId = null, prefillData = null) {
         <div class="form-group">
           <label class="form-label">Yayın Yılı</label>
           <input type="number" id="f_year" class="form-input" min="1000" max="2099" value="${src.year || ""}" placeholder="Örn: 2022" />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Toplam Sayfa Sayısı</label>
+          <input type="number" id="f_pageCount" class="form-input" min="1" max="99999" value="${src.pageCount || ""}" placeholder="Örn: 384" />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Okunan Sayfa (İsteğe Bağlı)</label>
+          <input type="number" id="f_currentPage" class="form-input" min="0" max="99999" value="${src.currentPage || ""}" placeholder="Örn: 145" />
         </div>
 
         <div class="form-group">
@@ -4026,7 +4520,7 @@ function closeFormModal() {
   document.getElementById("formModalBackdrop").classList.remove("open");
 }
 
-async function handleSaveBookForm(e, editId) {
+function handleSaveBookForm(e, editId) {
   e.preventDefault();
   const title = document.getElementById("f_title").value.trim();
   const author = document.getElementById("f_author").value.trim();
@@ -4034,6 +4528,8 @@ async function handleSaveBookForm(e, editId) {
 
   const publisher = document.getElementById("f_publisher").value.trim();
   const yearVal = parseInt(document.getElementById("f_year").value, 10);
+  const pageCountVal = parseInt(document.getElementById("f_pageCount").value, 10);
+  const currentPageVal = parseInt(document.getElementById("f_currentPage").value, 10);
   const status = document.getElementById("f_status").value;
   const shelf = document.getElementById("f_shelf").value.trim();
   const isbn = document.getElementById("f_isbn").value.trim();
@@ -4042,6 +4538,12 @@ async function handleSaveBookForm(e, editId) {
   const categories = tempFormCategories.length ? [...tempFormCategories] : ["Genel"];
   const now = Date.now();
 
+  const cleanPageCount = (!isNaN(pageCountVal) && pageCountVal > 0) ? pageCountVal : null;
+  let cleanCurrentPage = (!isNaN(currentPageVal) && currentPageVal >= 0) ? currentPageVal : 0;
+  if (status === "Read" && cleanPageCount) {
+    cleanCurrentPage = cleanPageCount;
+  }
+
   if (editId) {
     const book = AppState.books.find(b => b.id === editId);
     if (book) {
@@ -4049,6 +4551,8 @@ async function handleSaveBookForm(e, editId) {
       book.author = author;
       book.publisher = publisher;
       book.year = isNaN(yearVal) ? null : yearVal;
+      book.pageCount = cleanPageCount;
+      book.currentPage = cleanCurrentPage;
       book.status = status;
       book.shelf = shelf;
       book.isbn = isbn;
@@ -4059,7 +4563,7 @@ async function handleSaveBookForm(e, editId) {
       book.updatedAt = now;
       book._searchIndex = computeSearchIndex(book);
     }
-    await persistChanges();
+    persistChanges();
     closeFormModal();
     showToast(`"${title}" güncellendi.`);
   } else {
@@ -4072,6 +4576,8 @@ async function handleSaveBookForm(e, editId) {
       publisher,
       categories,
       year: isNaN(yearVal) ? null : yearVal,
+      pageCount: cleanPageCount,
+      currentPage: cleanCurrentPage,
       isbn,
       status,
       shelf,
@@ -4083,7 +4589,7 @@ async function handleSaveBookForm(e, editId) {
     };
     newBook._searchIndex = computeSearchIndex(newBook);
     AppState.books.unshift(newBook);
-    await persistChanges();
+    persistChanges();
     closeFormModal();
     showToast(`"${title}" kütüphaneye eklendi.`);
   }
@@ -4257,6 +4763,8 @@ function handleLibraryImportFile(event) {
             publisher: obj["publisher"] || obj["yayınevi"] || obj["yayinevi"] || "",
             categories: obj["category"] || obj["categories"] || obj["kategori"] || obj["tür"] || "",
             year: obj["year"] || obj["publication year"] || obj["yayın yılı"] || obj["yil"] || "",
+            pageCount: obj["pagecount"] || obj["pages"] || obj["sayfa"] || obj["sayfa sayısı"] || obj["sayfa sayisi"] || "",
+            currentPage: obj["currentpage"] || obj["okunan sayfa"] || 0,
             isbn: obj["isbn"] || "",
             status: obj["status"] || obj["reading status"] || obj["durum"] || "Unread",
             shelf: obj["shelf"] || obj["location"] || obj["raf"] || "",
@@ -4319,6 +4827,8 @@ function handleLibraryImportFile(event) {
       }
 
       maxCatNo++;
+      const parsedPages = parseInt(item.pageCount, 10);
+      const parsedCurPage = parseInt(item.currentPage, 10);
       const newBook = {
         id: "book_imp_" + now + "_" + idx,
         catalogNo: parseInt(item.catalogNo, 10) || maxCatNo,
@@ -4327,6 +4837,8 @@ function handleLibraryImportFile(event) {
         publisher: String(item.publisher || "").trim(),
         categories: cats,
         year: parseInt(item.year, 10) || null,
+        pageCount: (!isNaN(parsedPages) && parsedPages > 0) ? parsedPages : null,
+        currentPage: (!isNaN(parsedCurPage) && parsedCurPage >= 0) ? parsedCurPage : 0,
         isbn: String(item.isbn || "").trim(),
         status: normalizeImportedStatus(item.status),
         shelf: String(item.shelf || PHYSICAL_SHELVES[0]).trim(),
@@ -4341,7 +4853,7 @@ function handleLibraryImportFile(event) {
       importedCount++;
     });
 
-    await persistChanges();
+    persistChanges();
     event.target.value = "";
     renderCurrentView();
 
@@ -4393,10 +4905,10 @@ function triggerFileDownload(filename, content, mimeType) {
 function downloadSampleTemplate(format) {
   if (format === "csv") {
     const csv = [
-      "No,Title,Author,Publisher,Category,Year,ISBN,Status,Shelf,Rating,Notes",
-      '379,"Tutunamayanlar","Oğuz Atay","İletişim Yayınları","Türk Edebiyatı | Modern Roman",1972,"9789754700114","Read","Salon Kitaplık - Raf 1",5,"Türk edebiyatının başyapıtı."',
-      '380,"Saatleri Ayarlama Enstitüsü","Ahmet Hamdi Tanpınar","Dergah Yayınları","Türk Edebiyatı",1961,"9789759955762","Currently Reading","Çalışma Odası - Raf 1",0,"Harika ironi."',
-      '381,"Dune","Frank Herbert","İthaki Yayınları","Fantastik & Bilim Kurgu",1965,"9786053754794","Unread","Çalışma Odası - Raf 2",0,""'
+      "No,Title,Author,Publisher,Category,Year,PageCount,CurrentPage,ISBN,Status,Shelf,Rating,Notes",
+      '379,"Tutunamayanlar","Oğuz Atay","İletişim Yayınları","Türk Edebiyatı | Modern Roman",1972,724,724,"9789754700114","Read","Salon Kitaplık - Raf 1",5,"Türk edebiyatının başyapıtı."',
+      '380,"Saatleri Ayarlama Enstitüsü","Ahmet Hamdi Tanpınar","Dergah Yayınları","Türk Edebiyatı",1961,382,140,"9789759955762","Currently Reading","Çalışma Odası - Raf 1",0,"Harika ironi."',
+      '381,"Dune","Frank Herbert","İthaki Yayınları","Fantastik & Bilim Kurgu",1965,712,0,"9786053754794","Unread","Çalışma Odası - Raf 2",0,""'
     ].join("\n");
     triggerFileDownload("sample_library_template.csv", "\uFEFF" + csv, "text/csv;charset=utf-8;");
     showToast("sample_library_template.csv indirildi.");
@@ -4409,6 +4921,8 @@ function downloadSampleTemplate(format) {
         publisher: "İletişim Yayınları",
         categories: ["Türk Edebiyatı", "Modern Roman"],
         year: 1972,
+        pageCount: 724,
+        currentPage: 724,
         isbn: "9789754700114",
         status: "Read",
         shelf: "Salon Kitaplık - Raf 1",
@@ -4422,6 +4936,8 @@ function downloadSampleTemplate(format) {
         publisher: "İthaki Yayınları",
         categories: ["Fantastik & Bilim Kurgu"],
         year: 1965,
+        pageCount: 712,
+        currentPage: 0,
         isbn: "9786053754794",
         status: "Unread",
         shelf: "Çalışma Odası - Raf 2",
@@ -4436,7 +4952,7 @@ function downloadSampleTemplate(format) {
 
 function exportLibraryCSV() {
   const csvEscape = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const headers = ["No", "Title", "Author", "Publisher", "Categories", "Year", "ISBN", "Status", "Shelf", "Rating", "Notes"];
+  const headers = ["No", "Title", "Author", "Publisher", "Categories", "Year", "PageCount", "CurrentPage", "ISBN", "Status", "Shelf", "Rating", "Notes"];
   const lines = [headers.join(",")];
 
   AppState.books.forEach(b => {
@@ -4448,6 +4964,8 @@ function exportLibraryCSV() {
       csvEscape(b.publisher),
       csvEscape((b.categories || []).join(" | ")),
       b.year || "",
+      b.pageCount || "",
+      b.currentPage || 0,
       csvEscape(b.isbn),
       csvEscape(b.status),
       csvEscape(b.shelf),
@@ -4556,7 +5074,8 @@ const CameraStudioState = {
   dragMode: null,               // 'move' | 'nw' | 'ne' | 'sw' | 'se'
   dragStart: { x: 0, y: 0 },
   cropStart: null,
-  replaceCoverDraft: null
+  replaceCoverDraft: null,
+  targetExistingBookId: null
 };
 
 const KNOWN_PUBLISHERS = [
@@ -4575,9 +5094,10 @@ const KNOWN_PUBLISHERS = [
 
 function openCameraScannerModal(options = {}) {
   CameraStudioState.replaceCoverDraft = options.replaceCoverDraft || null;
+  CameraStudioState.targetExistingBookId = options.targetExistingBookId || null;
   CameraStudioState.step = "capture";
   CameraStudioState.rotationDeg = 0;
-  CameraStudioState.contrastBoost = true;
+  CameraStudioState.contrastBoost = !options.targetExistingBookId;
   CameraStudioState.cropNorm = { x: 0.08, y: 0.06, w: 0.84, h: 0.88 };
   CameraStudioState.torchOn = false;
   CameraStudioState.hasTorch = false;
@@ -5003,7 +5523,24 @@ async function processCroppedCoverAndRunOcr() {
   coverCtx.drawImage(rotCanvas, sx, sy, sw, sh, 0, 0, coverCanvas.width, coverCanvas.height);
   const permanentCoverDataUrl = coverCanvas.toDataURL("image/jpeg", 0.84);
 
-  // If user only wanted to replace cover on an existing form draft:
+  // Case A: Attaching/updating cover photo directly on an already-existing book
+  if (CameraStudioState.targetExistingBookId) {
+    const existingId = CameraStudioState.targetExistingBookId;
+    const targetBook = AppState.books.find(b => b.id === existingId);
+    CameraStudioState.targetExistingBookId = null;
+    closeCameraScannerModal();
+    if (targetBook) {
+      targetBook.coverImage = permanentCoverDataUrl;
+      targetBook.updatedAt = Date.now();
+      persistChanges();
+      showToast(`"${targetBook.title}" kapak fotoğrafı kaydedildi.`);
+      openBookDetailModal(existingId);
+      renderCurrentView();
+    }
+    return;
+  }
+
+  // Case B: Replacing cover inside an open Add/Edit Form draft
   if (CameraStudioState.replaceCoverDraft) {
     const draft = CameraStudioState.replaceCoverDraft;
     draft.coverImage = permanentCoverDataUrl;
@@ -5258,12 +5795,15 @@ function clearGlobalSearch() {
 }
 
 async function initApp() {
+  generateCustomAppIcons();
   const savedState = await StorageEngine.loadAppState();
 
   if (savedState && Array.isArray(savedState.books)) {
     AppState.books = savedState.books.map(b => {
       const hydrated = {
         ...b,
+        pageCount: b.pageCount || null,
+        currentPage: Number(b.currentPage) || 0,
         categories: Array.isArray(b.categories) ? b.categories : ["Modern Roman"],
         notes: Array.isArray(b.notes) ? b.notes : []
       };
@@ -5280,7 +5820,7 @@ async function initApp() {
     // First Launch: Pre-populate user's complete 378-book catalog immediately
     AppState.books = buildInitialSeedBooks();
     AppState.categories = [...DEFAULT_CATEGORIES];
-    await StorageEngine.saveAppState(AppState);
+    StorageEngine.saveAppState(AppState);
   }
 
   applyTheme(AppState.settings.theme);
@@ -5306,10 +5846,10 @@ async function initApp() {
   searchClear.addEventListener("click", clearGlobalSearch);
 
   // Quick Theme Toggle in Header
-  document.getElementById("themeToggleBtn").addEventListener("click", async () => {
+  document.getElementById("themeToggleBtn").addEventListener("click", () => {
     const nextTheme = AppState.settings.theme === "dark" ? "light" : "dark";
     applyTheme(nextTheme);
-    await persistChanges();
+    persistChanges();
     if (AppState.currentView === "settings") renderCurrentView();
   });
 
